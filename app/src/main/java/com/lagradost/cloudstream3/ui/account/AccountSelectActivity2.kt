@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.account
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
@@ -11,6 +12,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.CommonActivity.loadThemes
 import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.MainActivity.Companion.EXTRA_SHARED_URL
+import com.lagradost.cloudstream3.MainActivity.Companion.EXTRA_SHARED_URL_ID
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -30,6 +33,7 @@ import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.state.SearchableData
 import com.lagradost.cloudstream4.state.sortByInt
 import kotlinx.collections.immutable.persistentMapOf
+import java.util.UUID
 
 class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
     companion object {
@@ -166,8 +170,35 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
     private fun navigateToMainActivity() {
         hasLoggedIn = true
         // We want to propagate any intent we get here to MainActivity since this is just an intermediary
-        openActivity(MainActivity::class.java, baseIntent = intent)
+        openActivity(MainActivity::class.java, baseIntent = intent.withExtractedSharedUrl())
         finish() // Finish the account selection activity
+    }
+
+    private fun Intent.withExtractedSharedUrl(): Intent {
+        val url = extractSharedUrl() ?: return this
+        return Intent(this).apply {
+            putExtra(EXTRA_SHARED_URL, url)
+            putExtra(EXTRA_SHARED_URL_ID, getStringExtra(EXTRA_SHARED_URL_ID) ?: UUID.randomUUID().toString())
+        }
+    }
+
+    private fun Intent.extractSharedUrl(): String? {
+        val candidates = listOfNotNull(
+            dataString,
+            getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+            @Suppress("DEPRECATION")
+            getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.toString(),
+        )
+
+        return candidates.firstNotNullOfOrNull { value ->
+            value
+                .lineSequence()
+                .flatMap { it.splitToSequence(Regex("\\s+")) }
+                .map { it.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '\'', '"') }
+                .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+                // Repository links are handled by handleAppIntentUrl in MainActivity
+                ?.takeUnless { it.startsWith("https://cs.repo") }
+        }
     }
 
     override fun onAuthenticationSuccess() {
