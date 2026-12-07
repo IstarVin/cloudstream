@@ -1,3 +1,4 @@
+import java.util.Properties
 import com.android.build.gradle.internal.cxx.configure.gradleLocalProperties
 import org.jetbrains.dokka.gradle.engine.parameters.KotlinPlatform
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
@@ -76,6 +77,15 @@ android {
     }
 
     androidComponents {
+        // Personal build: only the stable flavor is built for release,
+        // so `./gradlew :app:assembleRelease` yields a single signed stable APK.
+        beforeVariants { variantBuilder ->
+            if (variantBuilder.buildType == "release" &&
+                variantBuilder.productFlavors.any { it.second == "prerelease" }
+            ) {
+                variantBuilder.enable = false
+            }
+        }
         onVariants { variant ->
             variant.sources.assets?.addGeneratedSourceDirectory(
                 generateGitHash,
@@ -85,6 +95,19 @@ android {
     }
 
     signingConfigs {
+        // Local signing for personal release builds (see keystore.properties, git-ignored)
+        val keystorePropsFile = rootProject.file("keystore.properties")
+        if (keystorePropsFile.exists()) {
+            val keystoreProps = Properties().apply {
+                keystorePropsFile.inputStream().use { load(it) }
+            }
+            create("localRelease") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
         // We just use SIGNING_KEY_ALIAS here since it won't change
         // so won't kill the configuration cache.
         if (System.getenv("SIGNING_KEY_ALIAS") != null) {
@@ -144,6 +167,7 @@ android {
 
     buildTypes {
         release {
+            signingConfigs.findByName("localRelease")?.let { signingConfig = it }
             isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
